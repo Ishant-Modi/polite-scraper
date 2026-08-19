@@ -1,10 +1,13 @@
 const fetchWithCache = require('./fetcher/fetchWithCache');
 const parseCataloguePage = require('./parser/catalogueParser');
 const parseBookPage = require('./parser/bookParser');
+const normalizeRecord = require('./normalizer/normalizeRecord');
+const validateRecord = require('./validator/validateRecord');
+const writeOutput = require('./storage/writeOutput');
 const settings = require('./config/settings');
 
 async function discoverCataloguePages() {
-  const bookMap = new Map(); // bookUrl -> sourcePageUrl
+  const bookMap = new Map();
   let discoveredCount = 0;
   let pageUrl = `${settings.BASE_URL}/catalogue/page-1.html`;
   let pageCount = 0;
@@ -47,14 +50,33 @@ async function extractBookRecords(bookMap) {
   }
 
   console.log(`detail_pages=${records.length}`);
-  console.log(JSON.stringify(records[0], null, 2));
 
   return records;
 }
 
 async function main() {
   const bookMap = await discoverCataloguePages();
-  await extractBookRecords(bookMap);
+  const rawRecords = await extractBookRecords(bookMap);
+
+  const validRecordsMap = new Map();
+  const invalidRecords = [];
+
+  for (const raw of rawRecords) {
+    const normalized = normalizeRecord(raw);
+    const { valid, data, reason } = validateRecord(normalized);
+
+    if (valid) {
+      validRecordsMap.set(data.product_url, data);
+    } else {
+      invalidRecords.push({ ...normalized, reason });
+    }
+  }
+
+  const validRecords = [...validRecordsMap.values()];
+  writeOutput(validRecords, invalidRecords);
+
+  console.log(`valid_records=${validRecords.length}`);
+  console.log(`invalid_records=${invalidRecords.length}`);
 }
 
 main();
