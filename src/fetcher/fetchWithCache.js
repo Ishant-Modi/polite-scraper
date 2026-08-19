@@ -2,6 +2,10 @@ const fs = require('fs');
 const path = require('path');
 const settings = require('../config/settings');
 
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function fetchWithCache(url, cacheFilename) {
   const cachePath = path.join(settings.CACHE_DIR, cacheFilename);
 
@@ -34,6 +38,9 @@ async function fetchWithCache(url, cacheFilename) {
   fs.writeFileSync(cachePath, html, 'utf-8');
 
   console.log(`FETCH ${url} (${html.length} bytes)`);
+
+  await delay(settings.DELAY_MS);
+
   return html;
 }
 
