@@ -3,7 +3,8 @@ const parseCataloguePage = require('./parser/catalogueParser');
 const parseBookPage = require('./parser/bookParser');
 const normalizeRecord = require('./normalizer/normalizeRecord');
 const validateRecord = require('./validator/validateRecord');
-const writeOutput = require('./storage/writeOutput');
+const { writeOutput, writeRunReport } = require('./storage/writeOutput');
+const stats = require('./fetcher/stats');
 const settings = require('./config/settings');
 
 async function discoverCataloguePages() {
@@ -32,6 +33,12 @@ async function discoverCataloguePages() {
   console.log(`discovered=${discoveredCount}`);
   console.log(`unique_urls=${bookMap.size}`);
 
+  if (process.env.INJECT_BROKEN_URL === 'true') {
+    const fakeUrl = `${settings.BASE_URL}/catalogue/this-book-does-not-exist_9999/index.html`;
+    bookMap.set(fakeUrl, `${settings.BASE_URL}/catalogue/page-1.html`);
+    console.log(`INJECTED test broken URL: ${fakeUrl}`);
+  }
+
   return bookMap;
 }
 
@@ -42,21 +49,29 @@ function slugFromUrl(url) {
 
 async function extractBookRecords(bookMap) {
   const records = [];
+  const failedPages = [];
 
   for (const [bookUrl, sourcePage] of bookMap) {
     const cacheFilename = `book-${slugFromUrl(bookUrl)}.html`;
-    const html = await fetchWithCache(bookUrl, cacheFilename);
-    records.push(parseBookPage(html, bookUrl, sourcePage));
+    try {
+      const html = await fetchWithCache(bookUrl, cacheFilename);
+      records.push(parseBookPage(html, bookUrl, sourcePage));
+    } catch (err) {
+      console.log(`SKIP ${bookUrl}: ${err.message}`);
+      failedPages.push({ url: bookUrl, reason: err.message });
+    }
   }
 
   console.log(`detail_pages=${records.length}`);
 
-  return records;
+  return { records, failedPages };
 }
 
 async function main() {
+  const startTime = new Date();
+
   const bookMap = await discoverCataloguePages();
-  const rawRecords = await extractBookRecords(bookMap);
+  const { records: rawRecords, failedPages } = await extractBookRecords(bookMap);
 
   const validRecordsMap = new Map();
   const invalidRecords = [];
@@ -75,8 +90,24 @@ async function main() {
   const validRecords = [...validRecordsMap.values()];
   writeOutput(validRecords, invalidRecords);
 
+  const endTime = new Date();
+
+  const report = {
+    start_time: startTime.toISOString(),
+    duration_ms: endTime - startTime,
+    pages_fetched: stats.pagesFetched,
+    cache_hits: stats.cacheHits,
+    valid_records: validRecords.length,
+    invalid_records: invalidRecords.length,
+    failed_pages: failedPages.length,
+    failed_page_details: failedPages,
+  };
+
+  writeRunReport(report);
+
   console.log(`valid_records=${validRecords.length}`);
   console.log(`invalid_records=${invalidRecords.length}`);
+  console.log(`failed_pages=${failedPages.length}`);
 }
 
 main();

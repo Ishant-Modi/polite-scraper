@@ -18,4 +18,14 @@ function writeOutput(validRecords, invalidRecords) {
   );
 }
 
-module.exports = writeOutput;
+function writeRunReport(report) {
+  fs.mkdirSync(settings.OUTPUT_DIR, { recursive: true });
+
+  fs.writeFileSync(
+    path.join(settings.OUTPUT_DIR, 'run-report.json'),
+    JSON.stringify(report, null, 2),
+    'utf-8'
+  );
+}
+
+module.exports = { writeOutput, writeRunReport };
